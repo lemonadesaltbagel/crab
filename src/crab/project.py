@@ -316,8 +316,12 @@ class Project:
                              target_options=dict(target_options or {}))
         if previous is not None and previous.target_spec == target_spec:
             # Reopening the same target (new options, a new intake): keep the work done so far. A mapper the
-            # observer built stays; so do approvals and quotes, which are tied to the same codename.
+            # observer built stays; so do approvals and quotes, which are tied to the same codename. The denylist
+            # is kept too, with new names added: a reopen usually repeats nothing but the options, and without the
+            # names the gate would stop looking for them and the codename would stop replacing them.
             keep_gate = previous.gate.codename == gate.codename
+            if keep_gate:
+                gate = gate.model_copy(update={"denylist": sorted(set(previous.gate.denylist) | set(gate.denylist))})
             state = state.model_copy(update={
                 "mapper": previous.mapper, "models": previous.models, "probes": previous.probes,
                 "rules": previous.rules, "actions": previous.actions, "coverage": previous.coverage,
