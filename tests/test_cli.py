@@ -404,3 +404,24 @@ def test_falsified_rules_come_with_rewrite_suggestions(tmp_path):
     )
     rule = result["rules"][0]
     assert rule["status"] == "falsified" and "a\\nb\\n" in rule["suggestions"][0]
+
+
+def test_coverage_follows_remaining_rule_checks(tmp_path):
+    project = Project(tmp_path / "p")
+    project.open_target("cli:local", purpose="research")
+    assert project.coverage("sort", {"reverse": ["-r"]})["uncovered"] == ["reverse"]
+    gap, = project.ledger.unknowns().values()
+    rule = SORT_RULES[1]
+    other = {"statement": "Reverse sort succeeds.", "checks": [
+        {"kind": "outcome", "a": rule["checks"][0]["b"], "expect": {"exit": 0}},
+    ]}
+    first, second = project.check_rules("sort", [rule, other], workers=1)["rules"]
+    assert project.coverage("sort")["counts"]["reverse"] == 1
+    assert project.ledger.unknowns()[gap.id].status == "resolved"
+    assert project.retract_rule("sort", second["id"], "redundant") == 1
+    assert project.coverage("sort")["counts"]["reverse"] == 1
+    assert project.retract_rule("sort", first["id"], "superseded") == 0
+    report = Project(tmp_path / "p").coverage("sort")
+    assert report["counts"]["reverse"] == 0
+    assert report["uncovered"] == ["reverse"]
+    assert project.ledger.unknowns()[gap.id].status == "open"

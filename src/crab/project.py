@@ -880,7 +880,9 @@ class Project:
         actions = list(table.actions.items()) if table else []
         if feature in state.rules:
             rule_table = self.workspace.get(state.rules[feature], RuleTable)
-            actions += list(rule_table.actions.items())
+            # actions of withdrawn rules stay in the table's dictionary: only those a remaining check uses count
+            active = {side for rule in rule_table.rules for c in rule.checks for side in (c.a, c.b)}
+            actions += [(key, action) for key, action in rule_table.actions.items() if key in active]
             named = self.action_table()
             for rule in rule_table.rules:  # UI rules: the named actions their sequences use
                 for c in rule.checks:
@@ -918,8 +920,10 @@ class Project:
             "items": len(items), "uncovered": uncovered}}}))
         if record_unknowns:
             for item in uncovered:
-                self.ledger.record_unknown(feature, f"not exercised by any probe or rule: {item}",
-                                           ["add probes or a rule for this item"])
+                gap = self.ledger.record_unknown(feature, f"not exercised by any probe or rule: {item}",
+                                                 ["add probes or a rule for this item"])
+                if gap.status == "resolved" and gap.note in ("covered by a probe or rule", "no longer a coverage item"):
+                    self.update_unknown(gap.id, "open")  # the probe or rule that covered it is gone
             prefix = "not exercised by any probe or rule: "
             now_covered = set(counts) - set(uncovered)
             for u in self.ledger.unknowns().values():  # gaps this run shows covered are answered
