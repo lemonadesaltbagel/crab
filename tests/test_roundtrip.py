@@ -183,3 +183,32 @@ def test_a_gate_failure_does_not_spend_a_verify_call_and_calls_take_turns(tmp_pa
     for t in threads:
         t.join()
     assert most[0] == 1
+
+
+def test_only_failed_follows_the_web_kit_across_fresh_ports(tmp_path):
+    """A web kit is served on a new ephemeral port by every call, so the target URL cannot be what the last-run
+    record is kept under: `--only-failed` would re-run the whole suite and leave an orphan file each time."""
+    from types import SimpleNamespace
+
+    from crab.cleanroom import verify_kit
+
+    project: Project = run_demo(tmp_path / "d", log=lambda *_: None)["project"]
+    verifier = project.verifier()
+    open_clone, targets = verifier.open_clone, []
+
+    def as_buggy_clone(clone_target, rel, adapter):
+        targets.append(clone_target)  # the real web clone needs a browser: stand in the buggy fake clone
+        return open_clone("fake:py:crab.examples.signup_clone:BuggySignup", rel, adapter)
+
+    verifier.open_clone = as_buggy_clone
+    kit = tmp_path / "kit"
+    (kit / "impl").mkdir(parents=True)
+    room = SimpleNamespace(verifier=lambda: verifier)  # only what verify_kit needs from a project
+    records = project.releases_dir / "verify-last"
+    before = set(records.glob("*.json"))
+    first = verify_kit(room, kit, "web:kit")
+    again = verify_kit(room, kit, "web:kit", only="failed")
+    assert targets[0] != targets[1]  # a fresh port each call
+    assert again["passed"] + again["failed"] + again["inconclusive"] == first["failed"] + first["inconclusive"]
+    assert again["failed"] == first["failed"]
+    assert len(set(records.glob("*.json")) - before) == 1

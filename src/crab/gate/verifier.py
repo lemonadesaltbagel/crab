@@ -141,13 +141,16 @@ class Verifier:
         self._budget_file = releases_dir / "verify-budget.json"
 
     def verify(self, clone_target: str, release_id: str | None = None, repeats: int = 2,
-               adapter: dict[str, Any] | None = None, only: str | None = None) -> AbstractVerdict:
+               adapter: dict[str, Any] | None = None, only: str | None = None,
+               key: str | None = None) -> AbstractVerdict:
         """``adapter`` (clean-side data): {"actions": {name: action}, "rules": [mapper rules]} mapping the clone's
         own UI onto the released action names and output vocabulary. Needed for UI targets, optional for CLIs.
 
         Speed on large targets: the original's runs are cached per release, and each call re-checks a rotating
         sample of them (any difference drops the cache); ``only="failed"`` runs just the tests this clone did not
-        pass last time (the verdict then covers those tests only)."""
+        pass last time (the verdict then covers those tests only). ``key`` names that last-run record when the
+        clone target itself is not stable between calls (a web kit is served on a fresh port each time); the
+        default is the clone target."""
         rel = load_release(self.releases_dir, release_id)
         calls = json.loads(self._budget_file.read_text()) if self._budget_file.exists() else {}
         if calls.get(rel.id, 0) >= self.max_calls:
@@ -155,7 +158,7 @@ class Verifier:
         calls[rel.id] = calls.get(rel.id, 0) + 1
         self._budget_file.write_text(json.dumps(calls))
         try:
-            return self._verify(rel, calls[rel.id], clone_target, repeats, adapter, only)
+            return self._verify(rel, calls[rel.id], clone_target, repeats, adapter, only, key or clone_target)
         except Exception as exc:
             if not isinstance(exc, ValueError):  # the gate failed (not the build): the call is not spent
                 calls = json.loads(self._budget_file.read_text())
@@ -164,7 +167,7 @@ class Verifier:
             raise
 
     def _verify(self, rel: SpecRelease, call: int, clone_target: str, repeats: int,
-                adapter: dict[str, Any] | None, only: str | None) -> AbstractVerdict:
+                adapter: dict[str, Any] | None, only: str | None, key: str) -> AbstractVerdict:
         vocabulary = {o["symbol"] for o in (rel.spec.get("model") or {}).get("outputs", [])}
         vocabulary |= {row["expect"] for row in rel.spec.get("probe_table", []) if row.get("match", "exact") == "exact"}
         for claim in rel.spec.get("claims", []):
@@ -172,7 +175,7 @@ class Verifier:
                 if check.get("match", "exact") == "exact":
                     vocabulary |= {e for e in check["expect"] if e is not None}
         tests = conformance_suite(rel, self.max_tests)
-        last_file = self.releases_dir / "verify-last" / f"{rel.id}-{content_hash(clone_target)}.json"
+        last_file = self.releases_dir / "verify-last" / f"{rel.id}-{content_hash(key)}.json"
         last = json.loads(last_file.read_text()) if last_file.exists() else {}
         selected = [i for i in range(len(tests))
                     if only != "failed" or not last or last.get(str(i)) != "pass"]

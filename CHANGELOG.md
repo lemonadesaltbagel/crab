@@ -4,6 +4,8 @@ CRAB was called Teardown before 0.4; entries below 0.4.0 use the old name.
 
 ## Unreleased
 
+- `--only-failed` now filters for web kits too: the last-run record follows the kit instead of the ephemeral port
+  the kit was served on, which made every call re-run the whole suite and leave an orphan `verify-last` file.
 ## 0.4.0 (2026-11-02)
 
 **Teardown is now CRAB: Clean Rebuild of Anything's Behavior.** Nothing about what it does changes.

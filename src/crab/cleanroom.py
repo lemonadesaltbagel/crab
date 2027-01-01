@@ -235,7 +235,9 @@ def verify_kit(project, kit: Path, clone: str, adapter: dict | None = None, only
 
         site = LocalSite(kit / "impl", spa=True)
         try:
-            return project.verifier().verify("web:" + site.url(""), adapter=adapter, only=only).model_dump(mode="json")
+            # each call gets a fresh ephemeral port: the last-run record must follow the kit, not the URL
+            return project.verifier().verify("web:" + site.url(""), adapter=adapter, only=only,
+                                             key=f"web:kit:{kit}").model_dump(mode="json")
         finally:
             site.close()
     if clone == "android:kit":
